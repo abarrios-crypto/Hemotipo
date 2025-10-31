@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Generador de Fichas de Hemotipificación</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            box-sizing: border-box;
+            font-family: 'Inter', sans-serif;
+        }
+        @media print {
+            .no-print { display: none; }
+            .sheet-container {
+                /* Forzar el tamaño de la hoja impresa */
+                width: 210mm; 
+                height: 148mm; /* Aproximadamente medio A4 horizontal (A5) */
+                margin: 0;
+                box-shadow: none;
+                page-break-after: always;
+            }
+            .page-break-after:last-child {
+                page-break-after: avoid; /* Evitar salto de página después de la última ficha */
+            }
+        }
+        /* Estilos específicos para la vista de la ficha (simulación A5 horizontal) */
+        .sheet-container {
+            width: 400px;
+            height: 280px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            transition: all 0.3s ease;
+        }
+        .blood-group-large {
+            font-size: 3.5rem;
+            font-weight: 800;
+            color: #ef4444; /* Rojo */
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-red-50 to-white min-h-full">
+    <div class="container mx-auto px-4 py-8">
+        <!-- Header -->
+        <div class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-gray-800 mb-2">Generador de Fichas de Participación</h1>
+            <p class="text-gray-600">Jornada de Hemotipificación - Fecha Seleccionable</p>
+        </div>
+
+        <div class="grid lg:grid-cols-2 gap-8">
+            <!-- Form Section -->
+            <div class="bg-white rounded-xl shadow-lg p-6 no-print h-fit border-t-4 border-red-500">
+                <h2 class="text-2xl font-semibold text-gray-800 mb-6">Configurar Lote de Fichas</h2>
+                
+                <form id="batchForm" class="space-y-6">
+                    <!-- Fecha Seleccionable -->
+                    <div>
+                        <label for="eventDate" class="block text-sm font-medium text-gray-700 mb-2">Fecha del Evento</label>
+                        <!-- Input tipo date con límites para el año 2025 -->
+                        <input type="date" id="eventDate" value="2025-10-31" min="2025-01-01" max="2025-12-31" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent bg-gray-50">
+                        <p class="text-xs text-gray-500 mt-1">Seleccione una fecha dentro de 2025.</p>
+                    </div>
+
+                    <!-- Grupo Sanguíneo (Default) -->
+                    <div>
+                        <label for="bloodGroup" class="block text-sm font-medium text-gray-700 mb-2">Grupo Sanguíneo (para esta tanda)</label>
+                        <select id="bloodGroup" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent bg-gray-50">
+                            <option value="" disabled selected>Seleccione un grupo</option>
+                            <option value="A+">A Positivo (A+)</option>
+                            <option value="A-">A Negativo (A-)</option>
+                            <option value="B+">B Positivo (B+)</option>
+                            <option value="B-">B Negativo (B-)</option>
+                            <option value="O+">O Positivo (O+)</option>
+                            <option value="O-">O Negativo (O-)</option>
+                            <option value="AB+">AB Positivo (AB+)</option>
+                            <option value="AB-">AB Negativo (AB-)</option>
+                        </select>
+                    </div>
+
+                    <!-- Cantidad de Fichas -->
+                    <div>
+                        <label for="quantity" class="block text-sm font-medium text-gray-700 mb-2">Cantidad de Fichas de este Tipo</label>
+                        <input type="number" id="quantity" min="1" value="1" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent bg-gray-50" placeholder="Número de fichas">
+                    </div>
+
+                    <div class="pt-4 space-y-3">
+                        <button type="button" onclick="addBatch()" id="addBatchBtn" class="w-full bg-red-600 hover:bg-red-700 text-white font-semibold py-3 px-4 rounded-lg transition-colors flex items-center justify-center">
+                            ➕ Añadir Lote (<span id="previewGroup">-</span>, <span id="previewQuantity">0</span> fichas)
+                        </button>
+                        
+                        <button type="button" onclick="previewSheets()" id="previewBtn" disabled class="w-full bg-gray-700 hover:bg-gray-800 text-white font-semibold py-3 px-4 rounded-lg transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed">
+                            👁️ Previsualizar e Imprimir (<span id="totalSheetCount">0</span> fichas totales)
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Preview and List Section -->
+            <div class="space-y-8">
+                <div class="bg-white rounded-xl shadow-lg p-6">
+                    <h2 class="text-2xl font-semibold text-gray-800 mb-6 no-print">Vista Previa de Ficha</h2>
+                    
+                    <!-- Tarjeta de vista previa (Molde) -->
+                    <div id="verdictCardTemplate" class="sheet-container bg-white border-2 border-red-300 rounded-lg p-6 max-w-md mx-auto scale-[0.85] transform origin-top-left shadow-lg">
+                        
+                        <div class="flex justify-between items-start border-b border-gray-200 pb-3 mb-4">
+                            <!-- Logo/Título -->
+                            <div class="flex items-center">
+                                <!-- Icono de Gota de Sangre (Inline SVG) -->
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8 text-red-600 mr-2" fill="currentColor" viewBox="0 0 512 512"><path d="M256 512A256 256 0 1 0 256 0a256 256 0 1 0 0 512zM256 480A224 224 0 1 1 256 32a224 224 0 1 1 0 448zM240 256a16 16 0 1 1 32 0 16 16 0 1 1 -32 0z"/></svg>
+                                <div>
+                                    <h1 class="text-xl font-bold text-gray-800">FICHA DE HEMOTIPIFICACIÓN</h1>
+                                    <p class="text-xs text-gray-600">Jornada Científica | Uso en Laboratorio</p>
+                                </div>
+                            </div>
+                            <!-- Folio y Fecha -->
+                            <div class="text-right">
+                                <span class="text-xs text-gray-500">Folio N°:</span>
+                                <p id="preview-folio" class="font-bold text-lg text-red-600">0000</p>
+                                <span class="text-xs text-gray-500">Fecha:</span>
+                                <p class="text-sm font-medium" id="preview-date">31/10/2025</p>
+                            </div>
+                        </div>
+
+                        <!-- Detalle Principal (Nombre y Grupo) -->
+                        <div class="grid grid-cols-2 gap-4 h-2/3">
+                            <div class="flex flex-col justify-between">
+                                <!-- Espacio para Nombre (a mano) -->
+                                <div class="mb-4">
+                                    <h2 class="text-lg font-semibold text-gray-800 border-b border-gray-300 pb-1 mb-2">NOMBRE DEL PARTICIPANTE</h2>
+                                    <div class="border-b-2 border-dashed border-gray-500 w-full h-10"></div>
+                                    <p class="text-xs text-gray-500 mt-1">Llenar a mano con el nombre completo una vez impresa.</p>
+                                </div>
+                                <!-- Espacio para Observaciones -->
+                                <div>
+                                    <h2 class="text-lg font-semibold text-gray-800 border-b border-gray-300 pb-1 mb-2">OBSERVACIONES CLÍNICAS</h2>
+                                    <div class="border-b-2 border-dashed border-gray-400 w-full h-10"></div>
+                                </div>
+                            </div>
+                            
+                            <!-- Grupo Sanguíneo -->
+                            <div class="flex flex-col items-center justify-center bg-red-50 rounded-lg border border-red-200 p-4">
+                                <p class="text-sm font-semibold text-red-700 mb-2">RESULTADO DEL GRUPO SANGUÍNEO</p>
+                                <div class="blood-group-large" id="preview-blood-group">?</div>
+                                <p class="text-xl font-bold text-gray-700" id="preview-rhd">RHD: ?</p>
+                            </div>
+                        </div>
+
+                        <!-- Footer -->
+                        <div class="border-t border-gray-200 pt-3 mt-4 text-center">
+                            <p class="text-xs text-gray-500">© 2025 Laboratorio de Análisis Clínicos | No es un documento legal de identidad.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Lista de Lotes Acumulados -->
+                <div class="bg-white rounded-xl shadow-lg p-6">
+                    <h2 class="text-2xl font-semibold text-gray-800 mb-6">Lotes Preparados</h2>
+                    <div id="batchList" class="space-y-4">
+                        <p id="emptyMessage" class="text-gray-500 italic">Aún no has añadido lotes de fichas.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const batchesData = []; // Array para almacenar los lotes (grupos, cantidad)
+
+        // Referencias a elementos del formulario
+        const eventDateInput = document.getElementById('eventDate'); // Nuevo input de fecha
+        const bloodGroupInput = document.getElementById('bloodGroup');
+        const quantityInput = document.getElementById('quantity');
+        const batchListContainer = document.getElementById('batchList');
+        const totalSheetCountSpan = document.getElementById('totalSheetCount');
+        const previewBtn = document.getElementById('previewBtn');
+        const emptyMessage = document.getElementById('emptyMessage');
+        
+        // Referencias de previsualización
+        const previewDate = document.getElementById('preview-date');
+        const previewFolio = document.getElementById('preview-folio');
+        const previewBloodGroup = document.getElementById('preview-blood-group');
+        const previewRHD = document.getElementById('preview-rhd');
+        const previewGroupSpan = document.getElementById('previewGroup');
+        const previewQuantitySpan = document.getElementById('previewQuantity');
+
+
+        /**
+         * Formatea una fecha ISO (YYYY-MM-DD) a DD/MM/YYYY.
+         * @param {string} isoDate - Fecha en formato ISO string (YYYY-MM-DD).
+         * @returns {string} Fecha formateada (DD/MM/YYYY).
+         */
+        function formatDate(isoDate) {
+            if (!isoDate) return '-';
+            const [year, month, day] = isoDate.split('-');
+            return `${day}/${month}/${year}`;
+        }
+
+        /**
+         * Calcula el número de folio inicial para el nuevo lote.
+         * @returns {number} El primer número de folio disponible.
+         */
+        function calculateNextFolio() {
+            if (batchesData.length === 0) return 1;
+            const lastBatch = batchesData[batchesData.length - 1];
+            // El próximo folio comienza después de la cantidad total del último lote.
+            return lastBatch.initialFolio + lastBatch.quantity;
+        }
+
+        /**
+         * Actualiza la vista previa y los contadores.
+         */
+        function updatePreview() {
+            const selectedGroup = bloodGroupInput.value;
+            const quantity = parseInt(quantityInput.value) || 0;
+            const selectedDateISO = eventDateInput.value;
+            const selectedDateFormatted = formatDate(selectedDateISO);
+            
+            // 1. Actualizar la previsualización de la ficha
+            const rhd = selectedGroup.includes('+') ? 'Positivo' : (selectedGroup.includes('-') ? 'Negativo' : '?');
+            const groupLetter = selectedGroup.replace('+', '').replace('-', '') || '?';
+            
+            previewDate.textContent = selectedDateFormatted; // Actualizar fecha de la vista previa
+            previewFolio.textContent = String(calculateNextFolio()).padStart(4, '0');
+            previewBloodGroup.textContent = groupLetter;
+            previewRHD.textContent = `Factor RH: ${rhd}`;
+
+            // 2. Actualizar el botón de añadir lote
+            previewGroupSpan.textContent = selectedGroup || '-';
+            previewQuantitySpan.textContent = quantity;
+            
+            // 3. Actualizar el contador total y el botón de previsualización
+            const totalSheets = batchesData.reduce((sum, batch) => sum + batch.quantity, 0);
+            totalSheetCountSpan.textContent = totalSheets;
+            previewBtn.disabled = totalSheets === 0;
+        }
+        
+        /**
+         * Renderiza el HTML de un lote para mostrar en la lista.
+         */
+        function renderSingleBatchHTML(batch, index) {
+            const endFolio = batch.initialFolio + batch.quantity - 1;
+            const formattedDate = formatDate(batch.eventDate); // Mostrar fecha del lote
+            return `
+                <div class="bg-white border border-gray-300 rounded-lg p-4 text-sm shadow-sm flex justify-between items-start">
+                    <div>
+                        <p class="font-bold text-gray-700">Grupo Sanguíneo: <span class="text-red-600">${batch.bloodGroup}</span></p>
+                        <p class="text-xs text-gray-500">Fecha: ${formattedDate}</p>
+                        <p class="mt-2 text-xs text-gray-600">Folios: N° ${String(batch.initialFolio).padStart(4, '0')} a N° ${String(endFolio).padStart(4, '0')} (${batch.quantity} fichas)</p>
+                    </div>
+                    <button type="button" onclick="removeBatch(${index})" class="text-red-500 hover:text-red-700 p-1 rounded-full transition-colors ml-4 no-print" title="Eliminar Lote">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                    </button>
+                </div>
+            `;
+        }
+
+        /**
+         * Renderiza todos los lotes acumulados en la lista.
+         */
+        function renderBatchList() {
+            batchListContainer.innerHTML = '';
+            
+            if (batchesData.length === 0) {
+                emptyMessage.classList.remove('hidden');
+            } else {
+                emptyMessage.classList.add('hidden');
+                batchesData.forEach((batch, index) => {
+                    const div = document.createElement('div');
+                    div.innerHTML = renderSingleBatchHTML(batch, index);
+                    batchListContainer.appendChild(div.firstChild);
+                });
+            }
+            updatePreview();
+        }
+
+        /**
+         * Agrega el lote actual del formulario a la lista de batchesData.
+         */
+        function addBatch() {
+            const bloodGroup = bloodGroupInput.value;
+            const quantity = parseInt(quantityInput.value);
+            const eventDate = eventDateInput.value;
+
+            if (!bloodGroup) {
+                showMessage('Por favor, seleccione el Grupo Sanguíneo.', 'error');
+                return;
+            }
+            if (!eventDate) {
+                showMessage('Por favor, seleccione una Fecha válida.', 'error');
+                return;
+            }
+            if (isNaN(quantity) || quantity <= 0) {
+                showMessage('La Cantidad debe ser un número mayor a cero.', 'error');
+                return;
+            }
+            
+            const initialFolio = calculateNextFolio();
+
+            const newBatch = {
+                initialFolio: initialFolio,
+                bloodGroup: bloodGroup,
+                quantity: quantity,
+                eventDate: eventDate, // Almacenar la fecha ISO seleccionada
+            };
+            
+            batchesData.push(newBatch);
+            renderBatchList();
+            
+            // Limpiar formulario para el siguiente lote (manteniendo la selección de fecha y grupo)
+            quantityInput.value = '1';
+            updatePreview(); 
+            
+            showMessage(`Lote de ${quantity} fichas ${bloodGroup} añadido.`, 'success');
+        }
+
+        /**
+         * Elimina un lote de la lista.
+         */
+        function removeBatch(index) {
+            batchesData.splice(index, 1);
+            // Reajustar los folios de todos los lotes subsiguientes
+            let nextFolio = 1;
+            batchesData.forEach(batch => {
+                batch.initialFolio = nextFolio;
+                nextFolio += batch.quantity;
+            });
+
+            renderBatchList();
+            showMessage('Lote de fichas eliminado. Folios reajustados.', 'success');
+        }
+
+        /**
+         * Genera el HTML de una sola ficha.
+         */
+        function generateSingleSheetHTML(folio, bloodGroup, eventDateISO) {
+            const rhd = bloodGroup.includes('+') ? 'Positivo' : 'Negativo';
+            const groupLetter = bloodGroup.replace('+', '').replace('-', '');
+            const folioPadded = String(folio).padStart(4, '0');
+            const eventDateFormatted = formatDate(eventDateISO); // Formatear la fecha
+            
+            return `
+                <div class="sheet-container document-container border border-gray-400 p-6 shadow-md bg-white page-break-after">
+                    
+                    <div class="flex justify-between items-start border-b-2 border-red-500 pb-3 mb-4">
+                        <!-- Título/Logo -->
+                        <div style="flex: 2; display: flex; align-items: center;">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-10 h-10 text-red-600 mr-3" fill="currentColor" viewBox="0 0 512 512"><path d="M256 512A256 256 0 1 0 256 0a256 256 0 1 0 0 512zM256 480A224 224 0 1 1 256 32a224 224 0 1 1 0 448zM240 256a16 16 0 1 1 32 0 16 16 0 1 1 -32 0z"/></svg>
+                            <div>
+                                <h1 style="font-size: 1.6rem; font-weight: 800; color: #1f2937; margin: 0;">FICHA DE HEMOTIPIFICACIÓN</h1>
+                                <p style="font-size: 0.8rem; color: #4b5563;">Jornada Científica y de Práctica - Uso Interno de Laboratorio</p>
+                            </div>
+                        </div>
+                        <!-- Folio y Fecha -->
+                        <div style="flex: 1; text-align: right;">
+                            <span style="font-size: 0.75rem; color: #6b7280;">Folio N°:</span>
+                            <p style="font-weight: 900; font-size: 1.5rem; color: #dc2626; margin: 0;">${folioPadded}</p>
+                            <span style="font-size: 0.75rem; color: #6b7280;">Fecha de Evento:</span>
+                            <p style="font-size: 0.9rem; font-weight: 500; margin: 0;">${eventDateFormatted}</p>
+                        </div>
+                    </div>
+
+                    <!-- Detalle Principal (Nombre y Grupo) -->
+                    <div style="display: flex; gap: 20px;">
+                        <!-- Espacio para Nombre (a mano) -->
+                        <div style="flex: 3; display: flex; flex-direction: column; justify-content: space-between;">
+                            <div style="margin-bottom: 20px;">
+                                <h2 style="font-size: 1.1rem; font-weight: 700; color: #1f2937; border-bottom: 1px solid #d1d5db; padding-bottom: 5px; margin-bottom: 10px;">NOMBRE DEL PARTICIPANTE</h2>
+                                <div style="border-bottom: 3px solid #000000; width: 100%; height: 30px;"></div>
+                                <p style="font-size: 0.75rem; color: #6b7280; margin-top: 5px;">Llenar a mano con tinta indeleble.</p>
+                            </div>
+                            
+                            <div style="margin-top: 10px;">
+                                <h2 style="font-size: 1.1rem; font-weight: 700; color: #1f2937; border-bottom: 1px solid #d1d5db; padding-bottom: 5px; margin-bottom: 10px;">OBSERVACIONES / REACTIVIDAD</h2>
+                                <div style="border: 1px dashed #9ca3af; width: 100%; height: 40px; margin-bottom: 5px;"></div>
+                                <div style="border: 1px dashed #9ca3af; width: 100%; height: 40px;"></div>
+                            </div>
+                        </div>
+                        
+                        <!-- Grupo Sanguíneo (Destacado) -->
+                        <div style="flex: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; background-color: #fef2f2; border: 2px solid #dc2626; border-radius: 8px; padding: 15px;">
+                            <p style="font-size: 0.9rem; font-weight: 600; color: #dc2626; margin-bottom: 5px;">RESULTADO TEÓRICO ASIGNADO</p>
+                            <p style="font-size: 4rem; font-weight: 900; color: #dc2626; line-height: 1; margin: 0;">${groupLetter}</p>
+                            <p style="font-size: 1.5rem; font-weight: 700; color: #1f2937; margin-top: 10px;">Factor RH: ${rhd}</p>
+                            <p style="font-size: 0.7rem; color: #9ca3af; margin-top: 10px;">Valor de referencia para la práctica.</p>
+                        </div>
+                    </div>
+                    
+                    <!-- Footer -->
+                    <div style="border-top: 1px solid #e5e7eb; padding-top: 10px; margin-top: 15px; text-align: right;">
+                        <p style="font-size: 0.65rem; color: #9ca3af;">Documento Generado: PATH-JORNADA-${folioPadded}</p>
+                    </div>
+                </div>
+            `;
+        }
+
+        /**
+         * Genera un documento HTML con todas las fichas acumuladas y lo muestra.
+         */
+        function previewSheets() {
+            if (batchesData.length === 0) {
+                showMessage('No hay fichas para previsualizar.', 'error');
+                return;
+            }
+            
+            let htmlContent = `
+                <!DOCTYPE html>
+                <html lang="es">
+                <head>
+                    <title>Fichas de Hemotipificación (${totalSheetCountSpan.textContent})</title>
+                    <meta charset="UTF-8">
+                    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                    <style>
+                        body { 
+                            font-family: 'Inter', sans-serif; 
+                            margin: 0; 
+                            padding: 0;
+                            background-color: white;
+                        }
+                        .document-container {
+                            /* Estilo para que cada ficha ocupe un espacio claro, A5 horizontal */
+                            width: 210mm;
+                            height: 148mm;
+                            padding: 15px;
+                            box-sizing: border-box;
+                            margin: 15px auto;
+                            box-shadow: 0 0 5px rgba(0,0,0,0.1);
+                        }
+                        .page-break-after {
+                            page-break-after: always;
+                        }
+                        .page-break-after:last-child {
+                            page-break-after: avoid !important;
+                        }
+
+                        @media print {
+                            body { margin: 0; padding: 0; }
+                            .document-container {
+                                width: 210mm; 
+                                height: 148mm;
+                                margin: 0;
+                                box-shadow: none;
+                                border: none !important;
+                            }
+                        }
+                    </style>
+                </head>
+                <body>
+            `;
+
+            batchesData.forEach(batch => {
+                for (let i = 0; i < batch.quantity; i++) {
+                    const currentFolio = batch.initialFolio + i;
+                    // Se pasa la fecha almacenada en el lote
+                    htmlContent += generateSingleSheetHTML(currentFolio, batch.bloodGroup, batch.eventDate); 
+                }
+            });
+
+            htmlContent += `
+                </body></html>`;
+
+            const previewWindow = window.open('', '_blank');
+            
+            if (previewWindow) {
+                previewWindow.document.write(htmlContent);
+                previewWindow.document.close();
+                showMessage('Vista previa generada. Prepare la impresora.', 'success');
+            } else {
+                showMessage('El navegador bloqueó la apertura de la ventana de vista previa. Permita pop-ups.', 'error');
+            }
+        }
+
+        /**
+         * Muestra un mensaje temporal en la esquina superior derecha.
+         */
+        function showMessage(message, type) {
+            document.querySelectorAll('.app-message').forEach(el => el.remove());
+
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `app-message fixed top-4 right-4 px-6 py-3 rounded-lg text-white font-medium z-50 transition-all duration-300 ease-in-out ${
+                type === 'success' ? 'bg-green-500' : 'bg-red-500'
+            }`;
+            messageDiv.textContent = message;
+            
+            document.body.appendChild(messageDiv);
+            
+            setTimeout(() => {
+                messageDiv.classList.add('opacity-0');
+                setTimeout(() => {
+                    messageDiv.remove(); 
+                }, 300);
+            }, 3000);
+        }
+
+        // --- Inicialización y Event Listeners ---
+        
+        // Actualizar vista previa en tiempo real
+        document.getElementById('batchForm').addEventListener('input', updatePreview);
+
+        // Prevenir envío del formulario
+        document.getElementById('batchForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+        });
+
+        // Inicializar vista previa y lista
+        updatePreview();
+        renderBatchList();
+    </script>
+</body>
+</html>
